@@ -1,0 +1,48 @@
+name: Reproduce erase-in-line pending wrap
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    name: Reproduce on OdyTTY v0.17.5
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out reproduction repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check out OdyTTY v0.17.5
+        run: |
+          git clone --depth 1 --branch v0.17.5 https://github.com/ghreprimand/odytty.git odytty
+      - name: Verify checked-out OdyTTY commit
+        run: |
+          expected=a12b66dfdc97e2789677c973ce19e1289af6c696
+          actual="$(git -C odytty rev-parse HEAD)"
+          if [ "$actual" != "$expected" ]; then
+            printf 'OdyTTY checkout is %s, expected %s\n' "$actual" "$expected" >&2
+            exit 1
+          fi
+          printf 'OdyTTY checkout is %s\n' "$actual"
+      - name: Install Linux build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            pkg-config libfontconfig1-dev libfreetype6-dev
+      - name: Install pinned Rust toolchain
+        working-directory: odytty
+        run: |
+          rustup toolchain install
+          rustup show
+      - name: Install erase-line probe test
+        run: |
+          cp odytty_el_probe.rs odytty/src/core/tests/odytty_el_probe.rs
+          printf '\nmod odytty_el_probe;\n' >> odytty/src/core/tests/mod.rs
+      - name: Build OdyTTY core test binary
+        working-directory: odytty
+        run: cargo test --locked --no-default-features --features bundled-symbols-font --lib --no-run
+      - name: Run asserting test
+        working-directory: odytty
+        run: cargo test --locked --no-default-features --features bundled-symbols-font --lib odytty_el_probe -- --nocapture
